@@ -61,7 +61,7 @@ def search(
     conn: sqlite3.Connection,
     session_id: str,
     query_vector: np.ndarray,
-    top_k: int = 4,
+    top_k: int = 6,
 ) -> list[SearchResult]:
     """Cari top_k chunk milik session_id; cosine similarity = dot product vektor unit."""
     rows = conn.execute(

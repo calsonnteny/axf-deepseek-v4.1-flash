@@ -69,3 +69,78 @@ def test_split_text_ada_overlap_dan_ukuran_terbatas():
 
 def test_halaman_kosong_tidak_menghasilkan_chunk():
     assert chunk_pages(["", "   \n  "]) == []
+
+
+def test_header_footer_berulang_dibuang():
+    pages = [
+        f"Modul Kuliah Algoritma | {i}\n"
+        f"Isi unik halaman {i} tentang materi kuliah.\n"
+        "Universitas Contoh"
+        for i in range(1, 6)
+    ]
+    chunks = chunk_pages(pages)
+    texts = "\n".join(c.text for c in chunks)
+    assert "Modul Kuliah Algoritma" not in texts
+    assert "Universitas Contoh" not in texts
+    for i in range(1, 6):
+        assert any(f"Isi unik halaman {i}" in c.text for c in chunks if c.page == i)
+
+
+def test_nomor_halaman_berbeda_tiap_halaman_dibuang():
+    pages = [f"Halaman {i} dari 5\nIsi unik {i}." for i in range(1, 6)]
+    texts = "\n".join(c.text for c in chunk_pages(pages))
+    assert "Halaman 1 dari 5" not in texts
+    assert "Isi unik 1." in texts
+
+
+def test_teks_berulang_di_tengah_halaman_tidak_dibuang():
+    pages = [
+        "Header Berulang\n"
+        f"Baris pembuka unik {i}.\n"
+        "Kalimat yang sengaja diulang di tengah.\n"
+        f"Baris penutup unik {i}.\n"
+        "Footer Berulang"
+        for i in range(1, 5)
+    ]
+    texts = "\n".join(c.text for c in chunk_pages(pages))
+    assert "Header Berulang" not in texts
+    assert "Footer Berulang" not in texts
+    assert texts.count("Kalimat yang sengaja diulang di tengah.") == 4
+
+
+def test_halaman_daftar_isi_tidak_diindex_dan_nomor_halaman_tetap():
+    toc = (
+        "DAFTAR ISI\n"
+        "BAB 1 PENDAHULUAN ........ 3\n"
+        "1.1 Latar Belakang ........ 3\n"
+        "1.2 Tujuan Proyek ........ 3\n"
+        "BAB 2 TINJAUAN PUSTAKA ........ 5"
+    )
+    chunks = chunk_pages([toc, "Isi bab satu.", "Isi bab dua."])
+    assert [(c.page, c.text) for c in chunks] == [
+        (2, "Isi bab satu."),
+        (3, "Isi bab dua."),
+    ]
+
+
+def test_baris_daftar_isi_di_halaman_biasa_dibuang():
+    page = "Isi materi penting.\nDaftar isi palsu ........ 9\nPenutup materi."
+    text = chunk_pages([page])[0].text
+    assert "Isi materi penting." in text
+    assert "Penutup materi." in text
+    assert "Daftar isi palsu" not in text
+
+
+def test_daftar_bernomor_tidak_terbelah_saat_chunking():
+    items = [
+        f"{i}. Poin tujuan nomor {i} menjelaskan manfaat proyek ini secara rinci untuk pengguna."
+        for i in range(1, 8)
+    ]
+    chunks = chunk_pages(["Tujuan\n" + "\n".join(items)])
+    assert len(chunks) > 1
+    assert chunks[0].text.startswith("Tujuan\n1. Poin tujuan nomor 1")
+    for chunk in chunks:
+        for line in chunk.text.splitlines():
+            assert line == "Tujuan" or line in items
+    joined = "\n".join(c.text for c in chunks)
+    assert all(item in joined for item in items)
