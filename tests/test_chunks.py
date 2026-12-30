@@ -144,3 +144,71 @@ def test_daftar_bernomor_tidak_terbelah_saat_chunking():
             assert line == "Tujuan" or line in items
     joined = "\n".join(c.text for c in chunks)
     assert all(item in joined for item in items)
+
+
+def test_halaman_daftar_isi_tanpa_titik_dengan_judul_dibuang():
+    toc = "DAFTAR ISI\nBAB 1 PENDAHULUAN 3\n1.1 Latar Belakang 3\nBAB 2 METODE 5"
+    chunks = chunk_pages([toc, "Isi bab."])
+    assert [(c.page, c.text) for c in chunks] == [(2, "Isi bab.")]
+
+
+def test_halaman_daftar_isi_tanpa_titik_tanpa_judul_dibuang():
+    toc = "\n".join(
+        [
+            "BAB 1 PENDAHULUAN 1",
+            "1.1 Latar Belakang 1",
+            "1.2 Rumusan Masalah 2",
+            "BAB 2 METODE 5",
+            "2.1 Tahapan Penelitian 5",
+            "BAB 3 HASIL 9",
+        ]
+    )
+    chunks = chunk_pages([toc, "Isi nyata."])
+    assert [(c.page, c.text) for c in chunks] == [(2, "Isi nyata.")]
+
+
+def test_daftar_latihan_bernomor_tidak_dianggap_daftar_isi():
+    page = (
+        "Latihan Soal\n"
+        "1. Hitung total data 100\n"
+        "2. Hitung rata-rata nilai 80\n"
+        "3. Tentukan median data 50\n"
+        "4. Tentukan modus data 20"
+    )
+    chunks = chunk_pages([page])
+    assert len(chunks) == 1
+    assert "1. Hitung total data 100" in chunks[0].text
+
+
+def test_chunk_dibatasi_jumlah_token():
+    text = " ".join(f"token{i}" for i in range(200))
+    chunks = split_text(text, count_tokens=lambda s: len(s.split()), max_tokens=25)
+    assert len(chunks) > 1
+    assert all(len(c.split()) <= 25 for c in chunks)
+    joined = " ".join(chunks)
+    assert all(f"token{i}" in joined for i in range(200))
+
+
+def test_potongan_kode_panjang_tidak_lewat_batas_token():
+    code = " ".join(f"x{i}={i};" for i in range(200))
+    chunks = split_text(code, count_tokens=lambda s: len(s.split()), max_tokens=20)
+    assert len(chunks) > 1
+    assert all(len(c.split()) <= 20 for c in chunks)
+    assert "x0=0;" in chunks[0]
+    assert "x199=199;" in chunks[-1]
+
+
+def test_batas_token_tetap_menjaga_item_daftar_utuh():
+    items = [
+        f"{i}. Item daftar nomor {i} dengan beberapa kata." for i in range(1, 7)
+    ]
+    chunks = chunk_pages(
+        ["Tujuan\n" + "\n".join(items)],
+        count_tokens=lambda s: len(s.split()),
+        max_tokens=15,
+    )
+    assert chunks[0].text.startswith("Tujuan\n1. Item daftar nomor 1")
+    for chunk in chunks:
+        assert len(chunk.text.split()) <= 15
+        for line in chunk.text.splitlines():
+            assert line == "Tujuan" or line in items

@@ -3,10 +3,12 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from typing import Callable
 
 # ~80-110 token per chunk; model embedding memotong teks di 128 token.
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 80
+MAX_TOKENS = 120
 
 _SPACED_CAPS = re.compile(r"\b[A-Z](?: [A-Z]){2,}\b")
 _LIST_MARKER = re.compile(r"^(?:[-*•]|\(?\d+[.)]|\(?[A-Za-z][.)])\s")
@@ -19,6 +21,11 @@ _PAGE_NUMBER = re.compile(
 )
 _TRAILING_PAGE_NO = re.compile(r"\s*[-–—|]?\s*\d{1,4}\s*$")
 _TOC_LINE = re.compile(r"\.{3,}|(?:\.\s){3,}|…")
+_TOC_TITLE = re.compile(r"^(?:daftar isi|table of contents|contents)$", re.IGNORECASE)
+_TOC_ENTRY = re.compile(
+    r"^(?:BAB\s+[IVXLC\d]+|\d+\.\d+(?:\.\d+)*\.?|[A-Z]\.)\s+\S.*\s+(?:\d{1,4}|[ivxlcdm]{1,6})$",
+    re.IGNORECASE,
+)
 _EDGE_LINES = 2
 
 
@@ -67,13 +74,21 @@ def remove_headers_footers(pages: list[str]) -> list[str]:
     return cleaned
 
 
+def _is_toc_page(lines: list[str]) -> bool:
+    nonempty = [_tidy(line) for line in lines if line.strip()]
+    if any(_TOC_TITLE.match(line) for line in nonempty[:3]):
+        return True
+    dotted = sum(1 for line in lines if _TOC_LINE.search(line))
+    entries = sum(1 for line in nonempty if _TOC_ENTRY.match(line))
+    return dotted >= 3 or (entries >= 4 and entries >= len(nonempty) * 0.6)
+
+
 def drop_toc(text: str) -> str:
-    """Buang baris daftar isi (titik-titik); buang seluruh halaman kalau jelas halaman daftar isi."""
+    """Buang halaman daftar isi; di halaman biasa, buang baris bertitik pemandu."""
     lines = text.splitlines()
-    flags = [bool(_TOC_LINE.search(line)) for line in lines]
-    if sum(flags) >= 3:
+    if _is_toc_page(lines):
         return ""
-    return "\n".join(line for line, is_toc in zip(lines, flags) if not is_toc)
+    return "\n".join(line for line in lines if not _TOC_LINE.search(line))
 
 
 def clean_pages(pages: list[str]) -> list[str]:
@@ -104,9 +119,11 @@ def _continues(prev: str, line: str) -> bool:
     return line[0].islower() or line[0] in ",)]"
 
 
-def _find_cut(text: str, start: int, end: int, size: int) -> int:
+def _find_cut(text: str, start: int, end: int) -> int:
     """Titik potong <= end: utamakan batas baris, lalu batas kata, lalu potong paksa."""
-    low = start + size // 2
+    if end - start <= 1:
+        return end
+    low = start + (end - start) // 2
     newline = text.rfind("\n", low, end)
     if newline != -1:
         return newline
@@ -116,7 +133,13 @@ def _find_cut(text: str, start: int, end: int, size: int) -> int:
     return end
 
 
-def split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+def split_text(
+    text: str,
+    size: int = CHUNK_SIZE,
+    overlap: int = CHUNK_OVERLAP,
+    count_tokens: Callable[[str], int] | None = None,
+    max_tokens: int = MAX_TOKENS,
+) -> list[str]:
     text = text.strip()
     if not text:
         return []
@@ -127,9 +150,18 @@ def split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     start = 0
     n = len(text)
     while start < n:
-        end = min(start + size, n)
-        if end < n:
-            end = _find_cut(text, start, end, size)
+        boundary = min(start + size, n)
+        if count_tokens is not None:
+            # Batas karakter terbesar yang masih muat di max_tokens.
+            lo, hi = start + 1, boundary
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if count_tokens(text[start:mid]) <= max_tokens:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            boundary = lo
+        end = _find_cut(text, start, boundary) if boundary < n else boundary
         chunk = text[start:end].strip()
         if chunk:
             chunks.append(chunk)
@@ -148,11 +180,15 @@ def split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
 
 
 def chunk_pages(
-    pages: list[str], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP
+    pages: list[str],
+    size: int = CHUNK_SIZE,
+    overlap: int = CHUNK_OVERLAP,
+    count_tokens: Callable[[str], int] | None = None,
+    max_tokens: int = MAX_TOKENS,
 ) -> list[Chunk]:
     """Halaman dibersihkan lalu dipotong; chunk tidak pernah menyeberang halaman."""
     chunks: list[Chunk] = []
     for page_number, raw in enumerate(clean_pages(pages), start=1):
-        for piece in split_text(normalize_text(raw), size, overlap):
+        for piece in split_text(normalize_text(raw), size, overlap, count_tokens, max_tokens):
             chunks.append(Chunk(page=page_number, text=piece))
     return chunks

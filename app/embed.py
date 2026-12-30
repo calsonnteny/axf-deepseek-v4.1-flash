@@ -16,6 +16,11 @@ def _get_model() -> TextEmbedding:
     return _model
 
 
+def count_tokens(text: str) -> int:
+    """Jumlah token menurut tokenizer model; 128 artinya teks lebih panjang dari batas potong."""
+    return len(_get_model().model.tokenizer.encode(text).ids)
+
+
 def embed_texts(texts: list[str]) -> np.ndarray:
     """Matriks (n, 384) float32 dengan panjang tiap vektor 1."""
     if not texts:

@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.chunks import chunk_pages
-from app.embed import embed_texts
+from app.embed import count_tokens, embed_texts
 from app.pdf import extract_pages
 from app.store import connect, save_chunks, search
 
@@ -19,7 +19,7 @@ def main() -> None:
         raise SystemExit(1)
     pdf_path, question = sys.argv[1], sys.argv[2]
     pages = extract_pages(Path(pdf_path).read_bytes())
-    chunks = chunk_pages(pages)
+    chunks = chunk_pages(pages, count_tokens=count_tokens)
     vectors = embed_texts([c.text for c in chunks])
     conn = connect(":memory:")
     save_chunks(conn, "demo", Path(pdf_path).name, chunks, vectors)
