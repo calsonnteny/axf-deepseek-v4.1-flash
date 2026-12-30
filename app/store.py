@@ -35,7 +35,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
-def save_chunks(
+def _insert_chunks(
     conn: sqlite3.Connection,
     session_id: str,
     doc_name: str,
@@ -45,16 +45,46 @@ def save_chunks(
     vectors = np.asarray(vectors, dtype=np.float32)
     if len(chunks) != len(vectors):
         raise ValueError("Jumlah chunk dan vector harus sama.")
-    with conn:
-        conn.executemany(
-            "INSERT INTO chunks (session_id, doc_name, page, chunk_index, text, embedding)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            [
-                (session_id, doc_name, c.page, i, c.text, vectors[i].tobytes())
-                for i, c in enumerate(chunks)
-            ],
-        )
+    conn.executemany(
+        "INSERT INTO chunks (session_id, doc_name, page, chunk_index, text, embedding)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (session_id, doc_name, c.page, i, c.text, vectors[i].tobytes())
+            for i, c in enumerate(chunks)
+        ],
+    )
     return len(chunks)
+
+
+def save_chunks(
+    conn: sqlite3.Connection,
+    session_id: str,
+    doc_name: str,
+    chunks: list[Chunk],
+    vectors: np.ndarray,
+) -> int:
+    with conn:
+        return _insert_chunks(conn, session_id, doc_name, chunks, vectors)
+
+
+def replace_chunks(
+    conn: sqlite3.Connection,
+    session_id: str,
+    doc_name: str,
+    chunks: list[Chunk],
+    vectors: np.ndarray,
+) -> int:
+    """Ganti seluruh materi milik session_id dengan dokumen baru."""
+    with conn:
+        conn.execute("DELETE FROM chunks WHERE session_id = ?", (session_id,))
+        return _insert_chunks(conn, session_id, doc_name, chunks, vectors)
+
+
+def count_chunks(conn: sqlite3.Connection, session_id: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM chunks WHERE session_id = ?", (session_id,)
+    ).fetchone()
+    return int(row[0])
 
 
 def search(
