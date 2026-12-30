@@ -13,7 +13,7 @@ from app.chunks import chunk_pages
 from app.embed import count_tokens, embed_texts
 from app.llm import LLMError, answer_question
 from app.pdf import MAX_PDF_BYTES, PdfError, extract_pages
-from app.store import connect, count_chunks, replace_chunks, search
+from app.store import connect, count_chunks, get_document, replace_chunks, search
 
 BASE_DIR = Path(__file__).resolve().parent
 SESSION_COOKIE = "session_id"
@@ -59,6 +59,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return FileResponse(BASE_DIR / "templates" / "index.html")
 
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+    @app.get("/api/material")
+    def material(request: Request):
+        conn = db()
+        try:
+            return {"document": get_document(conn, request.state.session_id)}
+        finally:
+            conn.close()
 
     @app.post("/api/upload")
     def upload(request: Request, file: UploadFile = File(...)):

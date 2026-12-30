@@ -1,6 +1,6 @@
 """Jawab pertanyaan dengan LLM OpenAI-compatible berdasarkan chunk hasil pencarian."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import openai
 
@@ -30,6 +30,8 @@ _NOT_FOUND_RE = re.compile(r"^\s*tidak ada di materi\.?\s*$", re.IGNORECASE)
 class Answer:
     text: str
     sources: list[int]
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 def build_messages(question: str, results: list[SearchResult]) -> list[dict[str, str]]:
@@ -136,4 +138,9 @@ def answer_question(
     except Exception as exc:
         raise LLMError(_api_error_message(exc)) from exc
     raw = response.choices[0].message.content or ""
-    return _check_answer(raw, {r.page for r in results}, results[0].page)
+    usage = getattr(response, "usage", None)
+    return replace(
+        _check_answer(raw, {r.page for r in results}, results[0].page),
+        input_tokens=getattr(usage, "prompt_tokens", None),
+        output_tokens=getattr(usage, "completion_tokens", None),
+    )

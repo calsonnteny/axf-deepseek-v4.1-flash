@@ -14,7 +14,7 @@ def make_result(page: int, text: str) -> SearchResult:
 
 
 class FakeClient:
-    def __init__(self, content: str):
+    def __init__(self, content: str, usage=None):
         self.calls: list[dict] = []
         outer = self
 
@@ -22,7 +22,9 @@ class FakeClient:
             def create(self, **kwargs):
                 outer.calls.append(kwargs)
                 message = SimpleNamespace(content=content)
-                return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=message)], usage=usage
+                )
 
         self.chat = SimpleNamespace(completions=Completions())
 
@@ -99,6 +101,27 @@ def test_jawaban_kosong_dianggap_tidak_ada_di_materi():
     )
     assert answer.text == NOT_FOUND
     assert answer.sources == []
+
+
+def test_pemakaian_token_llm_dicatat():
+    client = FakeClient(
+        "X adalah Y [hal 3].",
+        usage=SimpleNamespace(prompt_tokens=120, completion_tokens=30),
+    )
+    answer = answer_question(
+        "Apa itu X?", [make_result(3, "X adalah Y.")], client=client, model="model-uji"
+    )
+    assert answer.input_tokens == 120
+    assert answer.output_tokens == 30
+
+
+def test_pemakaian_token_kosong_jadi_none():
+    client = FakeClient("X adalah Y [hal 3].")
+    answer = answer_question(
+        "Apa itu X?", [make_result(3, "X adalah Y.")], client=client, model="model-uji"
+    )
+    assert answer.input_tokens is None
+    assert answer.output_tokens is None
 
 
 def test_tanpa_hasil_tidak_memanggil_llm():

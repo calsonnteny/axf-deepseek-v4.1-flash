@@ -225,10 +225,44 @@ def test_konfigurasi_llm_hilang_jadi_pesan_jelas(client, monkeypatch):
     assert "LLM_API_KEY" in response.json()["detail"]
 
 
+def test_materi_aktif_per_sesi_dan_upload_ulang(app):
+    with TestClient(app) as client_a, TestClient(app) as client_b:
+        assert client_a.get("/api/material").json() == {"document": None}
+
+        upload(client_a, ["alpha tujuan proyek", "alpha halaman dua"])
+        document = client_a.get("/api/material").json()["document"]
+        assert document == {"doc_name": "materi.pdf", "pages": 2, "chunks": 2}
+        assert client_b.get("/api/material").json() == {"document": None}
+
+        upload(client_a, ["beta materi baru"], name="baru.pdf")
+        assert client_a.get("/api/material").json()["document"] == {
+            "doc_name": "baru.pdf",
+            "pages": 1,
+            "chunks": 1,
+        }
+        assert client_b.get("/api/material").json() == {"document": None}
+
+
+def test_upload_gagal_tidak_menghapus_materi_aktif(client):
+    upload(client, ["alpha tujuan proyek"])
+    rusak = client.post(
+        "/api/upload",
+        files={"file": ("rusak.pdf", b"%PDF-1.4\nrusak", "application/pdf")},
+    )
+    assert rusak.status_code == 400
+    document = client.get("/api/material").json()["document"]
+    assert document["doc_name"] == "materi.pdf"
+
+
 def test_file_statis_tersedia(client):
+    html = client.get("/")
+    assert html.status_code == 200
+    assert 'id="active-material"' in html.text
     js = client.get("/static/app.js")
     assert js.status_code == 200
     assert "Mencari jawaban" in js.text
+    assert "/api/material" in js.text
+    assert "clearAnswer()" in js.text
     css = client.get("/static/style.css")
     assert css.status_code == 200
     assert "max-width" in css.text

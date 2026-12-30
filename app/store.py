@@ -87,6 +87,18 @@ def count_chunks(conn: sqlite3.Connection, session_id: str) -> int:
     return int(row[0])
 
 
+def get_document(conn: sqlite3.Connection, session_id: str) -> dict | None:
+    """Info dokumen aktif milik session_id (None kalau belum ada)."""
+    row = conn.execute(
+        "SELECT doc_name, COUNT(DISTINCT page), COUNT(*) FROM chunks"
+        " WHERE session_id = ? GROUP BY doc_name ORDER BY MAX(id) DESC LIMIT 1",
+        (session_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {"doc_name": row[0], "pages": int(row[1]), "chunks": int(row[2])}
+
+
 def search(
     conn: sqlite3.Connection,
     session_id: str,

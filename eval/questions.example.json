@@ -1,0 +1,16 @@
+[
+  {
+    "question": "Apa tujuan proyek ini?",
+    "expected_pages": [3],
+    "expected_keywords": ["tujuan", "aplikasi"]
+  },
+  {
+    "question": "Apa saja hasil pengujian yang dilaporkan?",
+    "expected_pages": [4, 6],
+    "expected_keywords": ["pengujian", "halaman"]
+  },
+  {
+    "question": "Siapa presiden pertama Indonesia?",
+    "expect_not_found": true
+  }
+]
