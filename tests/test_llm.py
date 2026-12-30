@@ -1,9 +1,11 @@
 from types import SimpleNamespace
 
+import httpx2
+import openai
 import pytest
 
 from app.config import get_llm_config
-from app.llm import NOT_FOUND, answer_question, build_messages
+from app.llm import LLMError, NOT_FOUND, answer_question, build_messages
 from app.store import SearchResult
 
 
@@ -137,3 +139,46 @@ def test_konfigurasi_llm_kosong_memberi_error_jelas(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(RuntimeError, match="LLM_API_KEY"):
         get_llm_config()
+
+
+class RaisingClient:
+    def __init__(self, exc: Exception):
+        class Completions:
+            def create(self, **kwargs):
+                raise exc
+
+        self.chat = SimpleNamespace(completions=Completions())
+
+
+def make_request() -> httpx2.Request:
+    return httpx2.Request("POST", "http://localhost:8000/v1/chat/completions")
+
+
+def status_error(cls, status: int) -> Exception:
+    response = httpx2.Response(status, request=make_request())
+    return cls("error", response=response, body=None)
+
+
+@pytest.mark.parametrize(
+    ("exc_factory", "expected"),
+    [
+        (lambda: status_error(openai.RateLimitError, 429), "429"),
+        (lambda: status_error(openai.AuthenticationError, 401), "LLM_API_KEY"),
+        (lambda: status_error(openai.PermissionDeniedError, 403), "403"),
+        (lambda: status_error(openai.InternalServerError, 503), "503"),
+        (lambda: status_error(openai.NotFoundError, 404), "LLM_BASE_URL"),
+        (lambda: openai.APITimeoutError(request=make_request()), "timeout"),
+        (lambda: openai.APIConnectionError(request=make_request()), "terhubung"),
+        (lambda: openai.APIError("rusak", make_request(), body=None), "layanan LLM"),
+        (lambda: ValueError("aneh"), "kesalahan"),
+    ],
+)
+def test_error_api_jadi_pesan_jelas(exc_factory, expected):
+    with pytest.raises(LLMError) as info:
+        answer_question(
+            "Apa itu X?",
+            [make_result(3, "X adalah Y.")],
+            client=RaisingClient(exc_factory()),
+            model="model-uji",
+        )
+    assert expected in str(info.value)
